@@ -101,6 +101,64 @@
     60% { opacity: 1; transform: translateY(-60px) scale(1.15); }
     100% { opacity: 0; transform: translateY(-100px) scale(0.8); }
   }
+  /* ---- Mobile Controls ---- */
+  #mobileControls { display: none; position: fixed; bottom: 0; left: 0; right: 0; pointer-events: none; z-index: 12; }
+  .touch-device #mobileControls { display: block; }
+  .joy-area {
+    position: absolute; bottom: 28px; left: 24px;
+    width: 140px; height: 140px;
+    pointer-events: auto; touch-action: none;
+  }
+  .joy-base {
+    width: 100%; height: 100%; border-radius: 50%;
+    background: rgba(80,160,255,0.1); border: 2px solid rgba(80,160,255,0.22);
+  }
+  .joy-knob {
+    position: absolute; top: 50%; left: 50%;
+    width: 56px; height: 56px; transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: rgba(80,160,255,0.3); border: 2px solid rgba(120,190,255,0.45);
+    pointer-events: none;
+  }
+  .stomp-area {
+    position: absolute; bottom: 28px; right: 24px;
+    width: 120px; height: 120px;
+    pointer-events: auto; touch-action: none;
+  }
+  .stomp-circle {
+    width: 100%; height: 100%; border-radius: 50%;
+    background: rgba(255,80,50,0.1); border: 3px solid rgba(255,100,70,0.28);
+    display: flex; align-items: center; justify-content: center; flex-direction: column;
+    font-weight: bold; color: rgba(255,180,150,0.65);
+    letter-spacing: 1px; text-transform: uppercase;
+    transition: background 0.12s, border-color 0.12s, transform 0.12s;
+    user-select: none; -webkit-user-select: none;
+  }
+  .stomp-circle .s-label { font-size: 15px; }
+  .stomp-circle .s-sub { font-size: 9px; opacity: 0.7; margin-top: 2px; }
+  .stomp-circle.active {
+    background: rgba(255,80,50,0.35); border-color: rgba(255,140,100,0.6);
+    transform: scale(1.08); color: rgba(255,220,180,0.9);
+  }
+  .stomp-charge-ring {
+    position: absolute; inset: -6px; border-radius: 50%;
+    border: 4px solid transparent; border-top-color: #ff8844;
+    pointer-events: none; opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .stomp-circle.active .stomp-charge-ring { opacity: 1; animation: spin 0.6s linear infinite; }
+  /* Touch-device responsive adjustments */
+  .touch-device #satBar { bottom: 184px; width: 220px; }
+  .touch-device #hint { display: none; }
+  .touch-device .panel-value { font-size: 18px; }
+  .touch-device .panel { padding: 4px 10px; }
+  .touch-device #overlay h1 { font-size: 36px; }
+  .touch-device #overlay h2 { font-size: 20px; }
+  .touch-device .big-score { font-size: 42px; }
+  .desktop-ctrls { }
+  .mobile-ctrls { display: none; }
+  .touch-device .desktop-ctrls { display: none; }
+  .touch-device .mobile-ctrls { display: block; }
 </style>
 </head>
 <body>
@@ -118,12 +176,31 @@
 <div id="hint">Hold SPACE to charge &mdash; Release to STOMP!</div>
 <div id="scorePops"></div>
 
+<div id="mobileControls">
+  <div class="joy-area" id="joyArea">
+    <div class="joy-base">
+      <div class="joy-knob" id="joyKnob"></div>
+    </div>
+  </div>
+  <div class="stomp-area" id="stompArea">
+    <div class="stomp-circle" id="stompCircle">
+      <div class="stomp-charge-ring"></div>
+      <span class="s-label">STOMP</span>
+      <span class="s-sub">hold &amp; release</span>
+    </div>
+  </div>
+</div>
+
 <div id="overlay">
   <h1>THIN ICE</h1>
   <h2>The Ice Breaking Game</h2>
-  <div class="ctrls">
+  <div class="ctrls desktop-ctrls">
     <p><span class="k">WASD</span> / <span class="k">Arrows</span> &mdash; Walk</p>
     <p><span class="k">SPACE</span> hold &amp; release &mdash; Charge &amp; Stomp</p>
+  </div>
+  <div class="ctrls mobile-ctrls">
+    <p>Left joystick &mdash; Walk</p>
+    <p>STOMP button &mdash; Hold to charge, release to stomp!</p>
   </div>
   <p>Walk to thin spots. Charge your stomp for maximum satisfaction!</p>
   <p>Break the ice &mdash; but don't fall through!</p>
@@ -259,6 +336,8 @@ let stepTimer = 0;
 let keys = {};
 let iceMats = [], shardMat, waterMat, playerMat, crackMat;
 let snowPS;
+let mobileMove = { x: 0, z: 0 };
+let isTouchDevice = false;
 
 // ---- Helper: create prism mesh from 2D polygon ----
 function createPrism(name, poly, thick, sc) {
@@ -629,6 +708,10 @@ function showEndOverlay(type) {
 
 // ---- Main init ----
 async function init() {
+  // Touch detection
+  isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  if (isTouchDevice) document.body.classList.add('touch-device');
+
   const canvas = document.getElementById('renderCanvas');
   engine = new BABYLON.Engine(canvas, true, { stencil: true });
   scene = new BABYLON.Scene(engine);
@@ -837,19 +920,110 @@ async function init() {
   canvas.focus();
   canvas.tabIndex = 1;
 
+  // ---- Mobile Touch Input ----
+  if (isTouchDevice) {
+    const joyArea = document.getElementById('joyArea');
+    const joyKnob = document.getElementById('joyKnob');
+    const stompArea = document.getElementById('stompArea');
+    const stompCircle = document.getElementById('stompCircle');
+    let joyTouchId = null, stompTouchId = null;
+    let joyCenter = { x: 0, y: 0 };
+    const JOY_MAX = 50; // max knob offset in px
+
+    joyArea.addEventListener('touchstart', e => {
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      joyTouchId = t.identifier;
+      const rect = joyArea.getBoundingClientRect();
+      joyCenter.x = rect.left + rect.width / 2;
+      joyCenter.y = rect.top + rect.height / 2;
+      updateJoy(t.clientX, t.clientY);
+    }, { passive: false });
+
+    joyArea.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) updateJoy(t.clientX, t.clientY);
+      }
+    }, { passive: false });
+
+    const resetJoy = e => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          joyTouchId = null;
+          mobileMove.x = 0; mobileMove.z = 0;
+          joyKnob.style.transform = 'translate(-50%, -50%)';
+        }
+      }
+    };
+    joyArea.addEventListener('touchend', resetJoy);
+    joyArea.addEventListener('touchcancel', resetJoy);
+
+    function updateJoy(tx, ty) {
+      let dx = tx - joyCenter.x;
+      let dy = ty - joyCenter.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > JOY_MAX) { dx = dx / dist * JOY_MAX; dy = dy / dist * JOY_MAX; }
+      joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      mobileMove.x = dx / JOY_MAX;
+      mobileMove.z = dy / JOY_MAX;
+    }
+
+    // Stomp button
+    stompArea.addEventListener('touchstart', e => {
+      e.preventDefault();
+      stompTouchId = e.changedTouches[0].identifier;
+      stompCircle.classList.add('active');
+      if (state === 'playing' && !charging && !stomping && !fallen) {
+        charging = true; chargePower = 0; chargeTickT = 0;
+      }
+    }, { passive: false });
+
+    const releaseStomp = e => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === stompTouchId) {
+          stompTouchId = null;
+          stompCircle.classList.remove('active');
+          if (charging && state === 'playing') {
+            charging = false;
+            const pwr = Math.max(0.08, chargePower);
+            chargePower = 0;
+            stomping = true; stompTimer = 0.25;
+            setTimeout(() => performStomp(pwr), 80);
+          }
+        }
+      }
+    };
+    stompArea.addEventListener('touchend', releaseStomp);
+    stompArea.addEventListener('touchcancel', e => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === stompTouchId) {
+          stompTouchId = null;
+          stompCircle.classList.remove('active');
+          if (charging) { charging = false; chargePower = 0; }
+        }
+      }
+    });
+  }
+
   // ---- Game loop ----
   let walkPhase = 0;
   scene.onBeforeRenderObservable.add(() => {
     const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
 
     if (state === 'playing') {
-      // Movement
+      // Movement (keyboard + mobile joystick)
       let mx = 0, mz = 0;
       if (!charging) {
         if (keys['KeyW'] || keys['ArrowUp']) mz -= 1;
         if (keys['KeyS'] || keys['ArrowDown']) mz += 1;
         if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
         if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+        // Mobile joystick
+        if (Math.abs(mobileMove.x) > 0.08 || Math.abs(mobileMove.z) > 0.08) {
+          mx += mobileMove.x;
+          mz += mobileMove.z;
+        }
       }
       const moving = mx !== 0 || mz !== 0;
       if (moving) {
