@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>THIN ICE - Ice Breaking Game</title>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/havok/HavokPhysics_umd.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #050d1a; overflow: hidden; font-family: 'Segoe UI', Tahoma, sans-serif; color: #fff; }
+  #renderCanvas {
+    width: 100vw; height: 100vh; display: block; outline: none;
+    touch-action: none;
+  }
+  #ui {
+    position: fixed; top: 0; left: 0; right: 0;
+    padding: 14px 24px; display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none; z-index: 10;
+  }
+  .panel {
+    background: rgba(0,15,40,0.75); backdrop-filter: blur(8px);
+    border-radius: 10px; padding: 6px 16px;
+    border: 1px solid rgba(100,180,255,0.25);
+  }
+  .panel-label { font-size: 10px; color: #6aa8e0; text-transform: uppercase; letter-spacing: 1.2px; }
+  .panel-value { font-size: 24px; font-weight: bold; color: #dceeff; }
+  #satBar {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    width: 320px; height: 22px;
+    background: rgba(0,15,40,0.75); border-radius: 11px;
+    border: 1px solid rgba(100,180,255,0.25);
+    overflow: hidden; pointer-events: none; z-index: 10;
+  }
+  #satFill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #1976D2, #00ACC1, #43A047, #FFD600);
+    border-radius: 11px;
+    transition: width 0.5s cubic-bezier(0.34,1.56,0.64,1);
+  }
+  #satText {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: bold; letter-spacing: 1.5px;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+  }
+  #hint {
+    position: fixed; bottom: 52px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; color: #7ab4dd; pointer-events: none; z-index: 10;
+    opacity: 0; transition: opacity 0.4s;
+  }
+  #hint.show { opacity: 1; }
+  #overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    background: rgba(3,10,25,0.92); backdrop-filter: blur(10px);
+    z-index: 20;
+  }
+  #overlay.hidden { display: none; }
+  #overlay h1 { font-size: 52px; color: #a0cfff; text-shadow: 0 0 40px rgba(80,160,255,0.5); margin-bottom: 6px; }
+  #overlay h2 { font-size: 26px; color: #6aa8e0; font-weight: 400; margin-bottom: 20px; }
+  #overlay p { font-size: 14px; color: #7aacd0; margin: 3px 0; line-height: 1.5; }
+  .ctrls {
+    margin: 18px 0; padding: 14px 22px;
+    background: rgba(80,160,255,0.06); border-radius: 10px;
+    border: 1px solid rgba(80,160,255,0.12);
+  }
+  .ctrls p { font-size: 13px; }
+  .k {
+    display: inline-block; background: rgba(80,160,255,0.13);
+    border: 1px solid rgba(80,160,255,0.28); border-radius: 4px;
+    padding: 1px 7px; font-family: monospace; font-size: 12px; color: #a0cfff;
+  }
+  .btn {
+    margin-top: 22px; padding: 13px 38px; font-size: 17px;
+    background: linear-gradient(135deg,#1565C0,#0D47A1); color: #fff;
+    border: 1px solid rgba(80,160,255,0.3); border-radius: 8px;
+    cursor: pointer; font-weight: bold; letter-spacing: 1px; transition: all 0.2s;
+  }
+  .btn:hover { background: linear-gradient(135deg,#1976D2,#1565C0); box-shadow: 0 0 24px rgba(80,160,255,0.3); transform: translateY(-2px); }
+  .big-score { font-size: 56px; font-weight: bold; color: #FFD600; text-shadow: 0 0 30px rgba(255,215,0,0.5); margin: 14px 0; }
+  #loading {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    background: #050d1a; z-index: 30;
+  }
+  #loading.hidden { display: none; }
+  #loading h2 { color: #6aa8e0; margin-bottom: 12px; }
+  .loader { width: 40px; height: 40px; border: 3px solid rgba(80,160,255,0.2);
+    border-top-color: #4aa3ff; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #scorePops {
+    position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden;
+  }
+  .pop {
+    position: absolute; font-weight: bold; color: #ffe066;
+    text-shadow: 0 0 10px rgba(255,200,50,0.6), 0 2px 4px rgba(0,0,0,0.5);
+    animation: popUp 1.2s ease-out forwards; pointer-events: none;
+  }
+  @keyframes popUp {
+    0% { opacity: 1; transform: translateY(0) scale(1); }
+    60% { opacity: 1; transform: translateY(-60px) scale(1.15); }
+    100% { opacity: 0; transform: translateY(-100px) scale(0.8); }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading"><div class="loader"></div><h2>Loading Physics Engine...</h2></div>
+
+<canvas id="renderCanvas"></canvas>
+
+<div id="ui">
+  <div class="panel"><div class="panel-label">Satisfaction</div><div class="panel-value" id="scoreVal">0</div></div>
+  <div class="panel"><div class="panel-label">Goal</div><div class="panel-value" id="goalVal">1000</div></div>
+  <div class="panel"><div class="panel-label">Stomps</div><div class="panel-value" id="stompVal">0</div></div>
+</div>
+<div id="satBar"><div id="satFill"></div><div id="satText">SATISFACTION</div></div>
+<div id="hint">Hold SPACE to charge &mdash; Release to STOMP!</div>
+<div id="scorePops"></div>
+
+<div id="overlay">
+  <h1>THIN ICE</h1>
+  <h2>The Ice Breaking Game</h2>
+  <div class="ctrls">
+    <p><span class="k">WASD</span> / <span class="k">Arrows</span> &mdash; Walk</p>
+    <p><span class="k">SPACE</span> hold &amp; release &mdash; Charge &amp; Stomp</p>
+  </div>
+  <p>Walk to thin spots. Charge your stomp for maximum satisfaction!</p>
+  <p>Break the ice &mdash; but don't fall through!</p>
+  <p>Reach the satisfaction goal to win.</p>
+  <button class="btn" id="startBtn">STEP ONTO THE ICE</button>
+</div>
+
+<script>
+// ================================================================
+//  THIN ICE  -  3D Ice Breaking Satisfaction Game
+//  Babylon.js + Havok Physics
+// ================================================================
+
+const TILE = 2;          // world-unit size of each ice tile
+const COLS = 16;
+const ROWS = 12;
+const WORLD_W = COLS * TILE;
+const WORLD_H = ROWS * TILE;
+const ICE_Y = 0.08;      // top surface of ice
+const WATER_Y = -0.15;
+const GOAL = 1000;
+const MAX_CHARGE = 1.4;   // seconds
+
+// ---- Audio ----
+const AC = window.AudioContext || window.webkitAudioContext;
+let actx;
+function audio() { if (!actx) actx = new AC(); return actx; }
+
+function sndCrack(power) {
+  const a = audio(), t = a.currentTime;
+  for (let i = 0; i < 3 + Math.floor(power * 5); i++) {
+    const d = Math.random() * 0.08 * (1 + i);
+    const o = a.createOscillator(), g = a.createGain(), f = a.createBiquadFilter();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(200 + Math.random() * 900, t + d);
+    o.frequency.exponentialRampToValueAtTime(35 + Math.random() * 55, t + d + 0.05 + power * 0.1);
+    f.type = 'bandpass'; f.frequency.value = 1200 + Math.random() * 3000; f.Q.value = 3 + Math.random() * 8;
+    g.gain.setValueAtTime(0, t + d);
+    g.gain.linearRampToValueAtTime(0.07 * power, t + d + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.06 + power * 0.12);
+    o.connect(f); f.connect(g); g.connect(a.destination);
+    o.start(t + d); o.stop(t + d + 0.25 + power * 0.15);
+  }
+  const o2 = a.createOscillator(), g2 = a.createGain();
+  o2.type = 'sine';
+  o2.frequency.setValueAtTime(70 * power + 30, t);
+  o2.frequency.exponentialRampToValueAtTime(18, t + 0.35);
+  g2.gain.setValueAtTime(0.14 * power, t);
+  g2.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+  o2.connect(g2); g2.connect(a.destination);
+  o2.start(t); o2.stop(t + 0.4);
+}
+
+function sndShatter() {
+  const a = audio(), t = a.currentTime;
+  for (let i = 0; i < 14; i++) {
+    const d = Math.random() * 0.12;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = ['sawtooth','square','triangle'][Math.floor(Math.random()*3)];
+    o.frequency.setValueAtTime(400 + Math.random() * 4500, t + d);
+    o.frequency.exponentialRampToValueAtTime(25 + Math.random() * 80, t + d + 0.12 + Math.random() * 0.18);
+    g.gain.setValueAtTime(0.035 + Math.random() * 0.035, t + d);
+    g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.18 + Math.random() * 0.15);
+    o.connect(g); g.connect(a.destination);
+    o.start(t + d); o.stop(t + d + 0.45);
+  }
+  const sb = a.createOscillator(), sg = a.createGain();
+  sb.type = 'sawtooth'; sb.frequency.setValueAtTime(45, t + 0.08);
+  sb.frequency.exponentialRampToValueAtTime(12, t + 0.9);
+  sg.gain.setValueAtTime(0.18, t + 0.08);
+  sg.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+  sb.connect(sg); sg.connect(a.destination);
+  sb.start(t + 0.08); sb.stop(t + 1.0);
+}
+
+function sndStep() {
+  const a = audio(), t = a.currentTime;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(180 + Math.random() * 120, t);
+  o.frequency.exponentialRampToValueAtTime(70, t + 0.045);
+  g.gain.setValueAtTime(0.025, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+  o.connect(g); g.connect(a.destination);
+  o.start(t); o.stop(t + 0.07);
+  if (Math.random() < 0.35) {
+    const c = a.createOscillator(), cg = a.createGain();
+    c.type = 'sawtooth';
+    c.frequency.setValueAtTime(900 + Math.random() * 2000, t + 0.015);
+    c.frequency.exponentialRampToValueAtTime(350, t + 0.07);
+    cg.gain.setValueAtTime(0.007, t + 0.015);
+    cg.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    c.connect(cg); cg.connect(a.destination);
+    c.start(t + 0.015); c.stop(t + 0.09);
+  }
+}
+
+function sndCharge(p) {
+  const a = audio(), t = a.currentTime;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(140 + p * 650, t);
+  g.gain.setValueAtTime(0.025 + p * 0.04, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+  o.connect(g); g.connect(a.destination);
+  o.start(t); o.stop(t + 0.09);
+}
+
+function sndWin() {
+  const a = audio(), t = a.currentTime;
+  [261.63, 329.63, 392, 523.25].forEach((f, i) => {
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t + i * 0.15);
+    g.gain.linearRampToValueAtTime(0.1, t + i * 0.15 + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.15 + 0.5);
+    o.connect(g); g.connect(a.destination);
+    o.start(t + i * 0.15); o.stop(t + i * 0.15 + 0.55);
+  });
+}
+
+// ---- Globals ----
+let engine, scene, cam, havokPlugin, physicsReady = false;
+let playerMesh, playerBody;
+let tiles = [];   // 2D: tiles[row][col]
+let allShards = [];
+let score = 0, stomps = 0, combo = 1, comboTimer = 0;
+let state = 'menu'; // menu | playing | fallen | won
+let charging = false, chargePower = 0, chargeTickT = 0;
+let stomping = false, stompTimer = 0;
+let fallen = false, fallTimer = 0;
+let shakeAmount = 0;
+let stepTimer = 0;
+let keys = {};
+let iceMats = [], shardMat, waterMat, playerMat, crackMat;
+let snowPS;
+
+// ---- Helper: create prism mesh from 2D polygon ----
+function createPrism(name, poly, thick, sc) {
+  const n = poly.length, hy = thick / 2;
+  const pos = [], idx = [];
+  // Top face
+  for (const p of poly) pos.push(p.x, hy, p.z);
+  for (let i = 1; i < n - 1; i++) idx.push(0, i, i + 1);
+  // Bottom face
+  const b = n;
+  for (const p of poly) pos.push(p.x, -hy, p.z);
+  for (let i = 1; i < n - 1; i++) idx.push(b, b + i + 1, b + i);
+  // Sides
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, s = pos.length / 3;
+    pos.push(poly[i].x, hy, poly[i].z);
+    pos.push(poly[j].x, hy, poly[j].z);
+    pos.push(poly[j].x, -hy, poly[j].z);
+    pos.push(poly[i].x, -hy, poly[i].z);
+    idx.push(s, s+1, s+2, s, s+2, s+3);
+  }
+  const norms = [];
+  BABYLON.VertexData.ComputeNormals(pos, idx, norms);
+  const mesh = new BABYLON.Mesh(name, sc);
+  const vd = new BABYLON.VertexData();
+  vd.positions = pos; vd.indices = idx; vd.normals = norms;
+  vd.applyToMesh(mesh);
+  return mesh;
+}
+
+// ---- Fracture pattern: radial + concentric rings ----
+function genFracture(cx, cz, ts, power) {
+  const numRad = Math.max(5, Math.floor(5 + power * 10));
+  const numRings = Math.max(0, Math.floor(power * 2.5));
+  const angles = [];
+  for (let i = 0; i < numRad; i++) {
+    const base = (Math.PI * 2 / numRad) * i;
+    angles.push(base + (Math.random() - 0.5) * (Math.PI * 2 / numRad) * 0.45);
+  }
+  angles.sort((a, b) => a - b);
+
+  function rayDist(angle) {
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    let t = 1e9;
+    if (dx > 0.001) t = Math.min(t, (ts - cx) / dx);
+    if (dx < -0.001) t = Math.min(t, -cx / dx);
+    if (dz > 0.001) t = Math.min(t, (ts - cz) / dz);
+    if (dz < -0.001) t = Math.min(t, -cz / dz);
+    return Math.max(0.01, t);
+  }
+
+  // Build radial points: [angleIdx][pointIdx]
+  // pointIdx 0..numRings-1 = ring points, numRings = boundary
+  const radPts = [];
+  for (let i = 0; i < numRad; i++) {
+    const md = rayDist(angles[i]);
+    const pts = [];
+    for (let r = 0; r < numRings; r++) {
+      const f = (r + 1) / (numRings + 1);
+      pts.push({ x: cx + Math.cos(angles[i]) * md * f, z: cz + Math.sin(angles[i]) * md * f });
+    }
+    pts.push({ x: cx + Math.cos(angles[i]) * md * 0.98, z: cz + Math.sin(angles[i]) * md * 0.98 });
+    radPts.push(pts);
+  }
+
+  const shards = [];
+  const center = { x: cx, z: cz };
+  for (let i = 0; i < numRad; i++) {
+    const j = (i + 1) % numRad;
+    if (numRings === 0) {
+      shards.push([center, radPts[i][0], radPts[j][0]]);
+    } else {
+      shards.push([center, radPts[i][0], radPts[j][0]]);
+      for (let r = 0; r < numRings; r++) {
+        shards.push([radPts[i][r], radPts[i][r+1], radPts[j][r+1], radPts[j][r]]);
+      }
+    }
+  }
+  return shards;
+}
+
+// ---- Tile management ----
+function createTile(col, row) {
+  const t = {
+    col, row,
+    x: col * TILE, z: row * TILE,
+    integrity: 0.55 + Math.random() * 0.45,
+    broken: false,
+    mesh: null,
+    crackLines: null,
+    cracks: []
+  };
+  t.thickness = t.integrity;
+  const h = 0.04 + t.thickness * 0.12;
+  const mesh = BABYLON.MeshBuilder.CreateBox(`tile_${col}_${row}`, { width: TILE * 0.985, height: h, depth: TILE * 0.985 }, scene);
+  mesh.position.set(t.x + TILE / 2, ICE_Y - h / 2, t.z + TILE / 2);
+  const mi = Math.min(4, Math.floor(t.thickness * 5));
+  mesh.material = iceMats[mi];
+  mesh.receiveShadows = true;
+  t.mesh = mesh;
+  return t;
+}
+
+function getTile(wx, wz) {
+  const c = Math.floor(wx / TILE), r = Math.floor(wz / TILE);
+  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
+  return tiles[r][c];
+}
+
+function updateCrackVisual(t) {
+  if (t.crackLines) t.crackLines.dispose();
+  if (t.cracks.length === 0) return;
+  const lines = t.cracks.map(c => [
+    new BABYLON.Vector3(c.x1 + t.x, ICE_Y + 0.005, c.z1 + t.z),
+    new BABYLON.Vector3(c.x2 + t.x, ICE_Y + 0.005, c.z2 + t.z)
+  ]);
+  t.crackLines = BABYLON.MeshBuilder.CreateLineSystem(`cracks_${t.col}_${t.row}`, { lines }, scene);
+  t.crackLines.color = new BABYLON.Color3(0.85, 0.92, 1);
+  t.crackLines.alpha = 0.8;
+}
+
+function addCracksToTile(t, lx, lz, power) {
+  const num = Math.floor(3 + power * 8);
+  for (let i = 0; i < num; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const len = 0.15 + power * 0.7 + Math.random() * 0.3;
+    const c = {
+      x1: lx, z1: lz,
+      x2: Math.max(0, Math.min(TILE, lx + Math.cos(a) * len)),
+      z2: Math.max(0, Math.min(TILE, lz + Math.sin(a) * len))
+    };
+    t.cracks.push(c);
+    // Branch
+    if (Math.random() < 0.4 && power > 0.3) {
+      const ba = a + (Math.random() > 0.5 ? 1 : -1) * (0.4 + Math.random() * 0.7);
+      const bl = len * (0.3 + Math.random() * 0.4);
+      const mx = (c.x1 + c.x2) / 2, mz = (c.z1 + c.z2) / 2;
+      t.cracks.push({
+        x1: mx, z1: mz,
+        x2: Math.max(0, Math.min(TILE, mx + Math.cos(ba) * bl)),
+        z2: Math.max(0, Math.min(TILE, mz + Math.sin(ba) * bl))
+      });
+    }
+  }
+  updateCrackVisual(t);
+}
+
+function fractureTile(t, lx, lz, power) {
+  t.broken = true;
+  if (t.mesh) { t.mesh.dispose(); t.mesh = null; }
+  if (t.crackLines) { t.crackLines.dispose(); t.crackLines = null; }
+
+  const pattern = genFracture(lx, lz, TILE, power);
+  const thick = 0.04 + t.thickness * 0.12;
+  const worldCX = t.x + lx, worldCZ = t.z + lz;
+
+  for (let si = 0; si < pattern.length; si++) {
+    const poly = pattern[si];
+    // Compute centroid
+    let scx = 0, scz = 0;
+    for (const p of poly) { scx += p.x; scz += p.z; }
+    scx /= poly.length; scz /= poly.length;
+
+    // Create local polygon (centered at centroid)
+    const localPoly = poly.map(p => ({ x: p.x - scx, z: p.z - scz }));
+
+    const mesh = createPrism(`shard_${t.col}_${t.row}_${si}`, localPoly, thick, scene);
+    mesh.position.set(t.x + scx, ICE_Y - thick / 2, t.z + scz);
+    mesh.material = shardMat;
+
+    // Compute area for mass
+    let area = 0;
+    for (let i = 0; i < localPoly.length; i++) {
+      const j = (i + 1) % localPoly.length;
+      area += localPoly[i].x * localPoly[j].z - localPoly[j].x * localPoly[i].z;
+    }
+    area = Math.abs(area) / 2;
+
+    if (physicsReady) {
+      try {
+        const agg = new BABYLON.PhysicsAggregate(mesh, BABYLON.PhysicsShapeType.CONVEX_HULL, {
+          mass: Math.max(0.1, area * 2),
+          friction: 0.35,
+          restitution: 0.15
+        }, scene);
+
+        // Impulse: up + outward from impact
+        const dx = scx - lx, dz = scz - lz;
+        const dist = Math.sqrt(dx * dx + dz * dz) + 0.01;
+        const outStr = power * 3.5;
+        const upStr = power * 4 + Math.random() * 2;
+        const impulse = new BABYLON.Vector3(
+          (dx / dist) * outStr * (0.7 + Math.random() * 0.6),
+          upStr * (0.8 + Math.random() * 0.4),
+          (dz / dist) * outStr * (0.7 + Math.random() * 0.6)
+        );
+        // Slight delay for cascade effect
+        setTimeout(() => {
+          if (agg.body) {
+            agg.body.applyImpulse(impulse, mesh.getAbsolutePosition());
+            // Angular impulse for tumbling
+            agg.body.setAngularVelocity(new BABYLON.Vector3(
+              (Math.random() - 0.5) * power * 8,
+              (Math.random() - 0.5) * power * 4,
+              (Math.random() - 0.5) * power * 8
+            ));
+          }
+        }, si * 15 + Math.random() * 30);
+
+        allShards.push({ mesh, agg, time: 0 });
+      } catch (e) {
+        // Physics failed for this shard, use manual fallback
+        allShards.push({ mesh, agg: null, time: 0, manualVy: power * 3 + Math.random() * 2, manualVx: (scx - lx) * power, manualVz: (scz - lz) * power });
+      }
+    } else {
+      // No physics - manual animation
+      const dx = scx - lx, dz = scz - lz;
+      allShards.push({ mesh, agg: null, time: 0, manualVy: power * 4 + Math.random() * 2.5, manualVx: dx * power * 1.5, manualVz: dz * power * 1.5, rotX: (Math.random()-0.5)*3, rotZ: (Math.random()-0.5)*3 });
+    }
+  }
+  sndShatter();
+  return pattern.length;
+}
+
+// ---- Score popup ----
+function showScorePop(text, worldX, worldZ) {
+  const projected = BABYLON.Vector3.Project(
+    new BABYLON.Vector3(worldX, ICE_Y + 1, worldZ),
+    BABYLON.Matrix.Identity(),
+    scene.getTransformMatrix(),
+    cam.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight())
+  );
+  const pop = document.createElement('div');
+  pop.className = 'pop';
+  pop.textContent = text;
+  pop.style.left = projected.x + 'px';
+  pop.style.top = projected.y + 'px';
+  pop.style.fontSize = Math.min(28, 16 + text.length) + 'px';
+  document.getElementById('scorePops').appendChild(pop);
+  setTimeout(() => pop.remove(), 1300);
+}
+
+// ---- Stomp logic ----
+function performStomp(power) {
+  if (state !== 'playing') return;
+  stomps++;
+  document.getElementById('stompVal').textContent = stomps;
+
+  const px = playerMesh.position.x, pz = playerMesh.position.z;
+  const t = getTile(px, pz);
+  if (!t || t.broken) { playerFall(); return; }
+
+  const lx = px - t.x, lz = pz - t.z;
+  const damage = power * (1.3 - t.thickness * 0.5);
+  t.integrity -= damage;
+
+  let satisfaction = 0;
+
+  // Crack + fracture the main tile
+  if (t.integrity <= 0) {
+    const numShards = fractureTile(t, lx, lz, power);
+    satisfaction += numShards * 12 * power;
+  } else {
+    addCracksToTile(t, lx, lz, power);
+    satisfaction += t.cracks.length * 2 * power;
+    // Update material to show damage
+    const newThick = Math.max(0.15, t.integrity);
+    const mi = Math.min(4, Math.floor(newThick * 5));
+    if (t.mesh) t.mesh.material = iceMats[mi];
+  }
+
+  // Affect neighbors
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = t.row + dr, nc = t.col + dc;
+      if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+      const nb = tiles[nr][nc];
+      if (nb.broken) continue;
+      const dist = Math.sqrt(dr * dr + dc * dc);
+      const np = power * Math.max(0, 1 - dist * 0.55);
+      if (np < 0.08) continue;
+      const nDmg = np * (1.1 - nb.thickness * 0.4);
+      nb.integrity -= nDmg * 0.4;
+      if (nb.integrity <= 0) {
+        const nlx = TILE / 2, nlz = TILE / 2;
+        const ns = fractureTile(nb, nlx, nlz, np * 0.7);
+        satisfaction += ns * 8 * np;
+      } else {
+        addCracksToTile(nb, TILE/2 + (Math.random()-0.5)*0.5, TILE/2 + (Math.random()-0.5)*0.5, np * 0.5);
+        const nmi = Math.min(4, Math.floor(Math.max(0.15, nb.integrity) * 5));
+        if (nb.mesh) nb.mesh.material = iceMats[nmi];
+      }
+    }
+  }
+
+  // Combo
+  if (satisfaction > 0) {
+    if (comboTimer > 0) combo = Math.min(5, combo + 0.5);
+    else combo = 1;
+    comboTimer = 2;
+    satisfaction = Math.floor(satisfaction * combo);
+  }
+
+  if (satisfaction > 0) {
+    score += satisfaction;
+    document.getElementById('scoreVal').textContent = score;
+    document.getElementById('satFill').style.width = Math.min(100, score / GOAL * 100) + '%';
+    let txt = `+${satisfaction}`;
+    if (combo > 1) txt += ` x${combo.toFixed(1)}`;
+    showScorePop(txt, px, pz);
+  }
+
+  // Camera shake
+  shakeAmount = Math.min(0.6, power * 0.5);
+
+  // Ice dust particles
+  if (snowPS) {
+    snowPS.emitter = new BABYLON.Vector3(px, ICE_Y + 0.3, pz);
+    snowPS.manualEmitCount = Math.floor(20 + power * 40);
+  }
+
+  sndCrack(power);
+
+  // Check if standing on broken tile now
+  const current = getTile(px, pz);
+  if (current && current.broken) {
+    setTimeout(() => playerFall(), 250);
+  }
+
+  // Win check
+  if (score >= GOAL && state === 'playing') {
+    setTimeout(() => {
+      if (state === 'playing') { state = 'won'; sndWin(); showEndOverlay('won'); }
+    }, 400);
+  }
+}
+
+function playerFall() {
+  if (state !== 'playing') return;
+  state = 'fallen';
+  fallen = true;
+  fallTimer = 0;
+  sndShatter();
+  shakeAmount = 0.7;
+  setTimeout(() => showEndOverlay('fallen'), 1800);
+}
+
+// ---- UI ----
+function showEndOverlay(type) {
+  const ov = document.getElementById('overlay');
+  ov.classList.remove('hidden');
+  if (type === 'fallen') {
+    ov.innerHTML = `
+      <h1>SPLASH!</h1><h2>You fell through the ice!</h2>
+      <div class="big-score">${score} / ${GOAL}</div>
+      <p>Stomps: ${stomps}</p>
+      <p>${score > GOAL * 0.5 ? 'So close! Keep stomping those thin spots!' : 'Try charging longer for bigger fractures!'}</p>
+      <button class="btn" onclick="restartGame()">TRY AGAIN</button>`;
+  } else {
+    ov.innerHTML = `
+      <h1>MAXIMUM SATISFACTION!</h1><h2>You mastered the ice!</h2>
+      <div class="big-score">${score}</div>
+      <p>Stomps: ${stomps} &mdash; Avg: ${stomps > 0 ? Math.floor(score/stomps) : 0} per stomp</p>
+      <button class="btn" onclick="restartGame()">PLAY AGAIN</button>`;
+  }
+}
+
+// ---- Main init ----
+async function init() {
+  const canvas = document.getElementById('renderCanvas');
+  engine = new BABYLON.Engine(canvas, true, { stencil: true });
+  scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(0.02, 0.06, 0.12, 1);
+  scene.ambientColor = new BABYLON.Color3(0.15, 0.2, 0.3);
+  scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
+  scene.fogDensity = 0.012;
+  scene.fogColor = new BABYLON.Color3(0.03, 0.08, 0.15);
+
+  // Camera
+  cam = new BABYLON.ArcRotateCamera("cam", -Math.PI / 2, 0.95, 22, new BABYLON.Vector3(WORLD_W/2, 0, WORLD_H/2), scene);
+  cam.lowerRadiusLimit = 12;
+  cam.upperRadiusLimit = 30;
+  cam.fov = 0.75;
+  // No user camera control
+  cam.inputs.clear();
+
+  // Lights
+  const hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0, 1, 0), scene);
+  hemi.intensity = 0.6;
+  hemi.groundColor = new BABYLON.Color3(0.05, 0.1, 0.2);
+  hemi.diffuse = new BABYLON.Color3(0.6, 0.75, 0.9);
+
+  const dir = new BABYLON.DirectionalLight("dir", new BABYLON.Vector3(-0.5, -1, 0.3), scene);
+  dir.intensity = 0.8;
+  dir.diffuse = new BABYLON.Color3(0.8, 0.9, 1);
+  dir.position = new BABYLON.Vector3(WORLD_W/2, 15, WORLD_H/2);
+
+  // Shadow generator
+  const shadowGen = new BABYLON.ShadowGenerator(1024, dir);
+  shadowGen.useBlurExponentialShadowMap = true;
+  shadowGen.blurKernel = 16;
+  shadowGen.darkness = 0.4;
+
+  // Physics
+  try {
+    const havokInstance = await HavokPhysics();
+    havokPlugin = new BABYLON.HavokPlugin(true, havokInstance);
+    scene.enablePhysics(new BABYLON.Vector3(0, -9.81, 0), havokPlugin);
+    physicsReady = true;
+  } catch (e) {
+    console.warn('Havok physics unavailable, using fallback:', e);
+    physicsReady = false;
+  }
+
+  // Materials
+  // Ice materials (5 levels of thickness)
+  for (let i = 0; i < 5; i++) {
+    const f = i / 4;
+    const m = new BABYLON.PBRMaterial(`ice_${i}`, scene);
+    m.albedoColor = new BABYLON.Color3(0.45 + f * 0.35, 0.65 + f * 0.25, 0.82 + f * 0.13);
+    m.alpha = 0.35 + f * 0.5;
+    m.roughness = 0.06;
+    m.metallic = 0.01;
+    m.backFaceCulling = false;
+    m.subSurface.isTranslucencyEnabled = true;
+    m.subSurface.translucencyIntensity = 0.3 + (1 - f) * 0.4;
+    m.subSurface.tintColor = new BABYLON.Color3(0.5, 0.75, 0.9);
+    m.environmentIntensity = 0.4;
+    iceMats.push(m);
+  }
+
+  shardMat = new BABYLON.PBRMaterial("shard", scene);
+  shardMat.albedoColor = new BABYLON.Color3(0.7, 0.85, 0.95);
+  shardMat.alpha = 0.72;
+  shardMat.roughness = 0.04;
+  shardMat.metallic = 0.02;
+  shardMat.backFaceCulling = false;
+  shardMat.subSurface.isTranslucencyEnabled = true;
+  shardMat.subSurface.translucencyIntensity = 0.5;
+  shardMat.subSurface.tintColor = new BABYLON.Color3(0.6, 0.8, 1);
+  shardMat.environmentIntensity = 0.5;
+
+  // Water
+  waterMat = new BABYLON.PBRMaterial("water", scene);
+  waterMat.albedoColor = new BABYLON.Color3(0.03, 0.1, 0.22);
+  waterMat.roughness = 0.3;
+  waterMat.metallic = 0.1;
+  waterMat.alpha = 0.92;
+  waterMat.backFaceCulling = false;
+
+  const waterPlane = BABYLON.MeshBuilder.CreateGround("water", { width: WORLD_W + 8, height: WORLD_H + 8 }, scene);
+  waterPlane.position.set(WORLD_W / 2, WATER_Y, WORLD_H / 2);
+  waterPlane.material = waterMat;
+
+  // Deeper water visual
+  const deepWater = BABYLON.MeshBuilder.CreateGround("deepWater", { width: WORLD_W + 20, height: WORLD_H + 20 }, scene);
+  deepWater.position.set(WORLD_W / 2, WATER_Y - 0.5, WORLD_H / 2);
+  const deepMat = new BABYLON.StandardMaterial("deep", scene);
+  deepMat.diffuseColor = new BABYLON.Color3(0.01, 0.04, 0.1);
+  deepMat.alpha = 0.95;
+  deepWater.material = deepMat;
+
+  // Player
+  playerMat = new BABYLON.PBRMaterial("player", scene);
+  playerMat.albedoColor = new BABYLON.Color3(0.3, 0.55, 0.85);
+  playerMat.roughness = 0.5;
+  playerMat.metallic = 0;
+
+  playerMesh = new BABYLON.TransformNode("player", scene);
+
+  const body = BABYLON.MeshBuilder.CreateSphere("pbody", { diameter: 0.6 }, scene);
+  body.position.y = 0.35;
+  body.material = playerMat;
+  body.parent = playerMesh;
+  shadowGen.addShadowCaster(body);
+
+  // Head
+  const head = BABYLON.MeshBuilder.CreateSphere("phead", { diameter: 0.35 }, scene);
+  head.position.y = 0.72;
+  const headMat = new BABYLON.PBRMaterial("headm", scene);
+  headMat.albedoColor = new BABYLON.Color3(0.85, 0.75, 0.65);
+  headMat.roughness = 0.6;
+  head.material = headMat;
+  head.parent = playerMesh;
+  shadowGen.addShadowCaster(head);
+
+  // Eyes
+  const eyeMat = new BABYLON.StandardMaterial("eye", scene);
+  eyeMat.diffuseColor = new BABYLON.Color3(0.1, 0.1, 0.15);
+  for (let side = -1; side <= 1; side += 2) {
+    const eye = BABYLON.MeshBuilder.CreateSphere("eye", { diameter: 0.07 }, scene);
+    eye.position.set(side * 0.08, 0.76, 0.15);
+    eye.material = eyeMat;
+    eye.parent = playerMesh;
+  }
+
+  // Boots
+  const bootMat = new BABYLON.PBRMaterial("boot", scene);
+  bootMat.albedoColor = new BABYLON.Color3(0.2, 0.15, 0.12);
+  bootMat.roughness = 0.8;
+  for (let side = -1; side <= 1; side += 2) {
+    const boot = BABYLON.MeshBuilder.CreateBox("boot", { width: 0.15, height: 0.12, depth: 0.22 }, scene);
+    boot.position.set(side * 0.12, 0.06, 0.02);
+    boot.material = bootMat;
+    boot.parent = playerMesh;
+    shadowGen.addShadowCaster(boot);
+  }
+
+  playerMesh.position.set(WORLD_W / 2, ICE_Y, WORLD_H / 2);
+
+  // Charge glow ring
+  const chargeRing = BABYLON.MeshBuilder.CreateTorus("chargeRing", { diameter: 1.5, thickness: 0.06, tessellation: 48 }, scene);
+  chargeRing.position.y = 0.02;
+  chargeRing.rotation.x = Math.PI / 2;
+  const chargeMat = new BABYLON.StandardMaterial("chargeMat", scene);
+  chargeMat.emissiveColor = new BABYLON.Color3(0.3, 0.6, 1);
+  chargeMat.alpha = 0;
+  chargeMat.disableLighting = true;
+  chargeRing.material = chargeMat;
+  chargeRing.parent = playerMesh;
+
+  // Snow / ice dust particles
+  snowPS = new BABYLON.ParticleSystem("snow", 500, scene);
+  const pTex = new BABYLON.DynamicTexture("ptex", 32, scene);
+  const pctx = pTex.getContext();
+  pctx.beginPath();
+  pctx.arc(16, 16, 12, 0, Math.PI * 2);
+  const grad = pctx.createRadialGradient(16, 16, 0, 16, 16, 12);
+  grad.addColorStop(0, 'rgba(200,230,255,1)');
+  grad.addColorStop(1, 'rgba(200,230,255,0)');
+  pctx.fillStyle = grad;
+  pctx.fill();
+  pTex.update();
+  snowPS.particleTexture = pTex;
+  snowPS.emitter = new BABYLON.Vector3(WORLD_W/2, 3, WORLD_H/2);
+  snowPS.minEmitBox = new BABYLON.Vector3(-8, 0, -8);
+  snowPS.maxEmitBox = new BABYLON.Vector3(8, 3, 8);
+  snowPS.color1 = new BABYLON.Color4(0.8, 0.9, 1, 0.6);
+  snowPS.color2 = new BABYLON.Color4(0.6, 0.8, 1, 0.3);
+  snowPS.colorDead = new BABYLON.Color4(0.5, 0.7, 0.9, 0);
+  snowPS.minSize = 0.03;
+  snowPS.maxSize = 0.08;
+  snowPS.minLifeTime = 2;
+  snowPS.maxLifeTime = 5;
+  snowPS.emitRate = 30;
+  snowPS.gravity = new BABYLON.Vector3(0, -0.3, 0);
+  snowPS.direction1 = new BABYLON.Vector3(-0.3, -0.5, -0.3);
+  snowPS.direction2 = new BABYLON.Vector3(0.3, -0.2, 0.3);
+  snowPS.minAngularSpeed = 0;
+  snowPS.maxAngularSpeed = 1;
+  snowPS.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+  snowPS.start();
+
+  // ---- Input ----
+  canvas.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (e.code === 'Space') e.preventDefault();
+    if (e.code === 'Space' && state === 'playing' && !charging && !stomping && !fallen) {
+      charging = true;
+      chargePower = 0;
+      chargeTickT = 0;
+    }
+  });
+  canvas.addEventListener('keyup', e => {
+    keys[e.code] = false;
+    if (e.code === 'Space' && charging && state === 'playing') {
+      charging = false;
+      const pwr = Math.max(0.08, chargePower);
+      chargePower = 0;
+      stomping = true;
+      stompTimer = 0.25;
+      setTimeout(() => performStomp(pwr), 80); // slight delay for anticipation
+    }
+  });
+  canvas.focus();
+  canvas.tabIndex = 1;
+
+  // ---- Game loop ----
+  let walkPhase = 0;
+  scene.onBeforeRenderObservable.add(() => {
+    const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
+
+    if (state === 'playing') {
+      // Movement
+      let mx = 0, mz = 0;
+      if (!charging) {
+        if (keys['KeyW'] || keys['ArrowUp']) mz -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) mz += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+      }
+      const moving = mx !== 0 || mz !== 0;
+      if (moving) {
+        const len = Math.sqrt(mx * mx + mz * mz);
+        mx /= len; mz /= len;
+      }
+      const spd = charging ? 1.5 : 7;
+      playerMesh.position.x += mx * spd * dt;
+      playerMesh.position.z += mz * spd * dt;
+      // Clamp to world
+      playerMesh.position.x = Math.max(0.3, Math.min(WORLD_W - 0.3, playerMesh.position.x));
+      playerMesh.position.z = Math.max(0.3, Math.min(WORLD_H - 0.3, playerMesh.position.z));
+
+      // Face direction
+      if (moving) {
+        const targetRot = Math.atan2(mx, -mz);
+        let diff = targetRot - playerMesh.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        playerMesh.rotation.y += diff * 0.15;
+      }
+
+      // Walk bob
+      if (moving) {
+        walkPhase += dt * 10;
+        playerMesh.position.y = ICE_Y + Math.sin(walkPhase) * 0.03;
+        // Footsteps
+        stepTimer -= dt;
+        if (stepTimer <= 0) { sndStep(); stepTimer = 0.32; }
+      } else {
+        walkPhase *= 0.9;
+        playerMesh.position.y = ICE_Y;
+      }
+
+      // Stomp animation
+      if (stomping) {
+        stompTimer -= dt;
+        if (stompTimer > 0.15) {
+          // Rising up
+          playerMesh.position.y = ICE_Y + (0.25 - stompTimer) * 2;
+        } else if (stompTimer > 0) {
+          // Slamming down
+          playerMesh.position.y = ICE_Y + stompTimer * 1;
+        } else {
+          stomping = false;
+          playerMesh.position.y = ICE_Y;
+        }
+      }
+
+      // Charging
+      if (charging) {
+        chargePower = Math.min(1, chargePower + dt / MAX_CHARGE);
+        chargeTickT -= dt;
+        if (chargeTickT <= 0) {
+          sndCharge(chargePower);
+          chargeTickT = 0.09 - chargePower * 0.04;
+        }
+        // Shake
+        playerMesh.position.x += (Math.random() - 0.5) * chargePower * 0.04;
+        playerMesh.position.z += (Math.random() - 0.5) * chargePower * 0.04;
+        // Charge ring
+        chargeMat.alpha = chargePower * 0.6;
+        chargeMat.emissiveColor = new BABYLON.Color3(
+          0.3 + chargePower * 0.7,
+          0.6 - chargePower * 0.4,
+          1 - chargePower * 0.8
+        );
+        chargeRing.scaling.setAll(0.8 + chargePower * 0.5);
+      } else {
+        chargeMat.alpha *= 0.85;
+      }
+
+      // Combo decay
+      if (comboTimer > 0) {
+        comboTimer -= dt;
+        if (comboTimer <= 0) combo = 1;
+      }
+
+      // Check if walking onto broken tile
+      const ct = getTile(playerMesh.position.x, playerMesh.position.z);
+      if (ct && ct.broken && !stomping) {
+        playerFall();
+      }
+
+      // Hint visibility
+      const hintEl = document.getElementById('hint');
+      if (!charging && !stomping) hintEl.classList.add('show');
+      else hintEl.classList.remove('show');
+    }
+
+    // Fallen animation
+    if (state === 'fallen') {
+      fallTimer += dt;
+      playerMesh.position.y = ICE_Y - fallTimer * 2.5;
+      playerMesh.scaling.setAll(Math.max(0, 1 - fallTimer * 0.8));
+      if (fallTimer > 0.5) {
+        playerMesh.scaling.setAll(0);
+      }
+    }
+
+    // Camera follow
+    const targetPos = new BABYLON.Vector3(playerMesh.position.x, 0, playerMesh.position.z);
+    cam.target = BABYLON.Vector3.Lerp(cam.target, targetPos, 0.06);
+    // Camera zoom during charge
+    const targetRadius = charging ? 18 - chargePower * 4 : 22;
+    cam.radius += (targetRadius - cam.radius) * 0.04;
+
+    // Screen shake
+    if (shakeAmount > 0.01) {
+      cam.target.x += (Math.random() - 0.5) * shakeAmount;
+      cam.target.z += (Math.random() - 0.5) * shakeAmount;
+      shakeAmount *= 0.88;
+    }
+
+    // Update snow emitter to follow player
+    if (snowPS && state === 'playing') {
+      snowPS.emitter = new BABYLON.Vector3(playerMesh.position.x, 4, playerMesh.position.z);
+    }
+
+    // Update manual-physics shards (fallback)
+    for (let i = allShards.length - 1; i >= 0; i--) {
+      const s = allShards[i];
+      s.time += dt;
+      if (!s.agg && s.manualVy !== undefined) {
+        s.manualVy -= 9.81 * dt;
+        s.mesh.position.x += (s.manualVx || 0) * dt;
+        s.mesh.position.y += s.manualVy * dt;
+        s.mesh.position.z += (s.manualVz || 0) * dt;
+        s.mesh.rotation.x += (s.rotX || 0) * dt;
+        s.mesh.rotation.z += (s.rotZ || 0) * dt;
+        if (s.manualVx) s.manualVx *= 0.98;
+        if (s.manualVz) s.manualVz *= 0.98;
+      }
+      // Cleanup shards that have fallen deep
+      if (s.time > 5 || (s.mesh.position.y < WATER_Y - 3)) {
+        if (s.agg) s.agg.dispose();
+        s.mesh.dispose();
+        allShards.splice(i, 1);
+      }
+    }
+
+    // Animate water color slightly
+    const wt = performance.now() * 0.001;
+    waterMat.albedoColor = new BABYLON.Color3(
+      0.03 + Math.sin(wt * 0.5) * 0.01,
+      0.1 + Math.sin(wt * 0.3 + 1) * 0.02,
+      0.22 + Math.sin(wt * 0.7 + 2) * 0.02
+    );
+  });
+
+  // Hide loading, show menu
+  document.getElementById('loading').classList.add('hidden');
+
+  engine.runRenderLoop(() => scene.render());
+  window.addEventListener('resize', () => engine.resize());
+}
+
+// ---- Build ice grid ----
+function buildIceGrid() {
+  tiles = [];
+  for (let r = 0; r < ROWS; r++) {
+    tiles[r] = [];
+    for (let c = 0; c < COLS; c++) {
+      tiles[r][c] = createTile(c, r);
+    }
+  }
+
+  // Create weak zones (thin ice patches)
+  const numZones = 6 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < numZones; i++) {
+    const zc = 1 + Math.floor(Math.random() * (COLS - 2));
+    const zr = 1 + Math.floor(Math.random() * (ROWS - 2));
+    const rad = 1 + Math.floor(Math.random() * 2);
+    for (let dr = -rad; dr <= rad; dr++) {
+      for (let dc = -rad; dc <= rad; dc++) {
+        const nr = zr + dr, nc = zc + dc;
+        if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+        const dist = Math.sqrt(dr * dr + dc * dc);
+        if (dist > rad) continue;
+        const t = tiles[nr][nc];
+        const reduction = (0.35 - dist * 0.12);
+        t.integrity -= reduction;
+        t.thickness = Math.max(0.15, t.thickness - reduction);
+        // Update material
+        const mi = Math.min(4, Math.floor(t.thickness * 5));
+        t.mesh.material = iceMats[mi];
+        // Update mesh height
+        const h = 0.04 + t.thickness * 0.12;
+        t.mesh.scaling.y = h / (0.04 + t.integrity * 0.12 + 0.001) || 1;
+      }
+    }
+  }
+
+  // Make sure spawn area is safe (thick ice)
+  const spawnC = Math.floor(COLS / 2), spawnR = Math.floor(ROWS / 2);
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const t = tiles[spawnR + dr][spawnC + dc];
+      t.integrity = Math.max(t.integrity, 0.9);
+      t.thickness = Math.max(t.thickness, 0.9);
+      t.mesh.material = iceMats[4];
+    }
+  }
+}
+
+// ---- Start / Restart ----
+function startGame() {
+  document.getElementById('overlay').classList.add('hidden');
+  document.getElementById('hint').classList.remove('show');
+  audio(); // ensure audio context
+
+  // Clean up old state
+  for (const s of allShards) {
+    if (s.agg) s.agg.dispose();
+    s.mesh.dispose();
+  }
+  allShards = [];
+  for (let r = 0; r < tiles.length; r++) {
+    for (let c = 0; c < (tiles[r] || []).length; c++) {
+      const t = tiles[r][c];
+      if (t.mesh) t.mesh.dispose();
+      if (t.crackLines) t.crackLines.dispose();
+    }
+  }
+
+  // Reset state
+  score = 0; stomps = 0; combo = 1; comboTimer = 0;
+  charging = false; chargePower = 0;
+  stomping = false; fallen = false; fallTimer = 0;
+  shakeAmount = 0;
+  state = 'playing';
+
+  document.getElementById('scoreVal').textContent = '0';
+  document.getElementById('stompVal').textContent = '0';
+  document.getElementById('satFill').style.width = '0%';
+
+  buildIceGrid();
+
+  // Reset player
+  playerMesh.position.set(WORLD_W / 2, ICE_Y, WORLD_H / 2);
+  playerMesh.rotation.set(0, 0, 0);
+  playerMesh.scaling.setAll(1);
+
+  document.getElementById('renderCanvas').focus();
+}
+window.restartGame = startGame;
+
+// ---- Boot ----
+document.getElementById('startBtn').addEventListener('click', () => {
+  startGame();
+});
+
+init().catch(err => {
+  document.getElementById('loading').innerHTML = `<h2 style="color:#ff6666">Failed to initialize: ${err.message}</h2><p style="color:#88aacc">Try refreshing the page or using a WebGL2-capable browser.</p>`;
+});
+</script>
+</body>
+</html>
